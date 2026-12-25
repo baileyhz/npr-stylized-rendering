@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>霧荊 NPR 試驗</title>
+<style>
+:root{--bg:#141118;--panel:rgba(24,20,30,.92);--ink:#efe8dc;--sub:#a99fb4;--line:rgba(239,232,220,.14);--amber:#f5b54a;--f:system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif;--mono:ui-monospace,Consolas,monospace}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--bg:#141118}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.45 var(--f);overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;touch-action:none}
+#panel{position:fixed;left:12px;top:12px;bottom:12px;width:300px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;box-sizing:border-box}
+#panel h1{font-size:16px;margin:0 0 2px}
+.sub{color:var(--sub);font-size:12px}
+details{border-top:1px solid var(--line);padding-top:6px;margin-top:8px}
+summary{cursor:pointer;font-weight:600;margin-bottom:4px}
+.row{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:5px 0}
+.row label{display:flex;gap:5px;align-items:center}
+button{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:3px 8px;font:inherit;cursor:pointer}
+button[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
+input[type=range]{width:120px}
+output{font:12px var(--mono);color:var(--sub)}
+select{background:#221d2a;color:var(--ink);border:1px solid var(--line);border-radius:4px;font:inherit}
+.tag{position:fixed;top:14px;font:12px var(--mono);color:var(--ink);background:rgba(0,0,0,.45);padding:3px 8px;border-radius:4px;pointer-events:none;transform:translateX(-50%)}
+#stat{position:fixed;right:12px;bottom:10px;font:11px var(--mono);color:var(--sub);text-align:right;white-space:pre;pointer-events:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--sub)}
+@media (max-width:700px){#panel{top:auto;height:44vh;width:auto;right:12px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="tagL" class="tag" hidden></div><div id="tagR" class="tag"></div>
+<div id="stat"></div>
+<div id="load">載入霧荊中…</div>
+<div id="panel">
+  <h1>霧荊 NPR 試驗</h1>
+  <div class="sub">同一個 PS1 低模，疊上 toon 渲染技巧能好看多少。拖曳旋轉、滾輪縮放、右鍵平移。面板改的是右邊（或單畫面）。</div>
+  <div class="row"><span>版面</span><button id="lay-1" type="button">單畫面</button><button id="lay-2" type="button" aria-pressed="true">左右對照</button></div>
+  <div class="row"><label>左邊 <select id="leftPre"><option value="ps1">PS1 原樣</option><option value="flat">只有貼圖（無光）</option><option value="toon2">基本兩色 toon</option><option value="lite" selected>輕量 NPR</option><option value="paint">厚塗材質</option><option value="npr">完整 NPR</option></select></label></div>
+  <div class="row"><span>右邊預設</span><button id="pr-toon2" type="button">基本 toon</button><button id="pr-paint" type="button" aria-pressed="true">厚塗材質</button><button id="pr-lite" type="button">輕量 NPR</button><button id="pr-npr" type="button">完整 NPR</button><button id="pr-nprpix" type="button">NPR＋像素化</button><button id="pr-ps1" type="button">PS1</button></div>
+
+  <details open><summary>鏡頭、光、動作</summary>
+    <div class="row"><span>鏡頭</span><button id="cam-full" type="button">全身</button><button id="cam-half" type="button">半身</button><button id="cam-face" type="button">臉</button></div>
+    <div class="row"><span>光</span><button id="l-front" type="button">正面</button><button id="l-side" type="button">側光 90°</button><button id="l-back" type="button">逆光</button><label><input type="checkbox" id="k-spin"> 光源自轉</label></div>
+    <div class="row"><label>方位 <input type="range" id="s-az" min="-180" max="180" step="1" value="35"></label><output id="o-az">35°</output></div>
+    <div class="row"><label>仰角 <input type="range" id="s-el" min="-10" max="80" step="1" value="35"></label><output id="o-el">35°</output></div>
+    <div class="row"><label>動作 <select id="anim"></select></label><label>表情 <select id="face"><option value="-1">原貼圖</option><option value="0">一般</option><option value="1">眨眼</option><option value="2">專注</option><option value="3">困擾</option><option value="4">開心</option></select></label></div>
+    <div class="row"><label>頸圈上移 <input type="range" id="s-lift" min="0" max="4" step="0.25" value="2"></label><output id="o-lift">2 cm</output></div>
+    <div class="row"><label>頸圈前傾 <input type="range" id="s-tilt" min="0" max="30" step="1" value="8"></label><output id="o-tilt">8°</output><label>帶寬 <input type="range" id="s-chh" min="0.4" max="1" step="0.05" value="0.7"></label><output id="o-chh">70%</output></div>
+    <div class="row"><label>頸圈外撐 <input type="range" id="s-chr" min="1" max="1.25" step="0.01" value="1.08"></label><output id="o-chr">108%</output></div>
+    <div class="row"><label><input type="checkbox" id="k-blink" checked> 自動眨眼</label><button id="b-blink" type="button">眨一次</button></div>
+  </details>
+
+  <details open><summary>明暗</summary>
+    <div class="row"><label>模式 <select id="s-mode"><option value="0">PS1 頂點光（Gouraud）</option><option value="1">Toon ramp</option></select></label></div>
+    <div class="row"><label>分界 <input type="range" id="s-th" min="0.2" max="0.8" step="0.01" value="0.5"></label><output id="o-th">0.50</output></div>
+    <div class="row"><label>軟化 <input type="range" id="s-soft" min="0" max="0.15" step="0.005" value="0.02"></label><output id="o-soft">0.020</output></div>
+    <div class="row"><label><input type="checkbox" id="k-three"> 第三階（深陰影）</label></div>
+    <div class="row"><label>法線轉寫 <input type="range" id="s-proxy" min="0" max="1" step="0.05" value="0.85"></label><output id="o-proxy">0.85</output></div>
+    <div class="row sub">頭＝球、四肢與軀幹＝膠囊（依骨架自動），讓低模的明暗交界變成乾淨的大色塊。</div>
+    <div class="row"><label><input type="checkbox" id="k-skin" checked> 皮膚陰影偏紅（從貼圖色相偵測）</label></div>
+    <div class="row"><label><input type="checkbox" id="k-shadow" checked> 自投影（頭髮投到臉）</label></div>
+    <div class="row"><label>臉上投影強度 <input type="range" id="s-facesh" min="0" max="1" step="0.05" value="0.75"></label><output id="o-facesh">0.75</output></div>
+    <div class="row"><label>陰影深度 <input type="range" id="s-shade" min="0" max="1" step="0.05" value="1"></label><output id="o-shade">1.00</output></div>
+    <div class="row"><label>環境光 <input type="range" id="s-amb" min="0" max="0.6" step="0.01" value="0.22"></label><output id="o-amb">0.22</output></div>
+  </details>
+
+  <details open><summary>材質（PBR＋NPR、厚塗）</summary>
+    <div class="row"><label><input type="checkbox" id="k-pbr"> 風格化 PBR（皮革高光、布料絨光）</label></div>
+    <div class="row"><label><input type="checkbox" id="k-metal"> 金屬扣環（環境反射分階）</label></div>
+    <div class="row"><label><input type="checkbox" id="k-leather"> 仿真皮革（靴子、綁帶、項圈）</label><label><input type="checkbox" id="k-sole" checked> 鞋底橘線</label></div>
+    <div class="row"><label>皮革粗糙度 <input type="range" id="s-lrough" min="0.15" max="0.8" step="0.01" value="0.38"></label><output id="o-lrough">0.38</output></div>
+    <div class="row"><label>皮紋強度 <input type="range" id="s-lgrain" min="0" max="1.5" step="0.05" value="0.5"></label><output id="o-lgrain">0.50</output></div>
+    <div class="row"><label>厚塗筆觸 <input type="range" id="s-paint" min="0" max="2" step="0.05" value="0"></label><output id="o-paint">0.00</output></div>
+    <div class="row"><label>筆觸大小 <input type="range" id="s-stroke" min="10" max="60" step="1" value="28"></label><output id="o-stroke">28 筆／公尺</output></div>
+    <div class="row"><label>冷暖色偏 <input type="range" id="s-warm" min="0" max="1" step="0.05" value="0"></label><output id="o-warm">0.00</output></div>
+    <div class="row sub">筆觸強度依零件：外套、手套、衣服最強，皮革次之，頭髮很弱，臉與皮膚不加。</div>
+  </details>
+
+  <details open><summary>眼睛</summary>
+    <div class="row"><label><input type="checkbox" id="k-eunlit" checked> 不吃明暗</label><label><input type="checkbox" id="k-eiris" checked> 程式化虹膜</label><label><input type="checkbox" id="k-ehi" checked> 高光</label></div>
+    <div class="row"><label>透過瀏海 <input type="range" id="s-ethru" min="0" max="1" step="0.05" value="0.5"></label><output id="o-ethru">0.50</output></div>
+  </details>
+
+  <details open><summary>線條</summary>
+    <div class="row"><label><input type="checkbox" id="k-hull" checked> 外框（inverted hull）</label></div>
+    <div class="row"><label>寬度 <input type="range" id="s-hw" min="0.5" max="4" step="0.25" value="1.5"></label><output id="o-hw">1.5 px</output></div>
+    <div class="row"><label><input type="checkbox" id="k-lines" checked> 內線（法線＋深度邊緣）</label></div>
+    <div class="row"><label>線色 <select id="s-lc"><option value="0">自身色加深</option><option value="1">純深色</option></select></label></div>
+  </details>
+
+  <details open><summary>高光與邊緣光</summary>
+    <div class="row"><label><input type="checkbox" id="k-hair" checked> 髮絲天使環（Kajiya-Kay 兩層）</label></div>
+    <div class="row"><label><input type="checkbox" id="k-spec" checked> 階梯高光（非皮膚）</label></div>
+    <div class="row"><label><input type="checkbox" id="k-rim" checked> 螢幕空間等寬 rim</label></div>
+    <div class="row"><label>rim 寬 <input type="range" id="s-rw" min="1" max="6" step="0.5" value="2.5"></label><output id="o-rw">2.5 px</output></div>
+  </details>
+
+  <details open><summary>後處理與 PS1</summary>
+    <div class="row"><label><input type="checkbox" id="k-post" checked> 調色＋暗角</label><label><input type="checkbox" id="k-ca" checked> 色散</label></div>
+    <div class="row"><label>像素化 <input type="range" id="s-pix" min="1" max="6" step="0.5" value="1"></label><output id="o-pix">1（原生）</output></div>
+    <div class="row"><label><input type="checkbox" id="k-snap"> 頂點抖動</label><label><input type="checkbox" id="k-aff"> 仿射貼圖</label><label><input type="checkbox" id="k-d15"> 15 位元抖色</label></div>
+    <div class="row"><label><input type="checkbox" id="k-nearest" checked> 貼圖最近點取樣</label></div>
+  </details>
+</div>
+
+<!-- 參考實作（2026-11-05 LUDYN 霧荊定案版）。換成自己的模型：改下面兩個路徑（GLB：單一骨架、貼圖在 emissiveTexture；表情圖：每格 512² 橫排，第 2 格是閉眼）。說明見 references/lowpoly-hybrid.md -->
+<script>window.__GLB_URL = '../iso-office/assets/wujing.glb'; window.__FACES_URL = '../iso-office/assets/wujing_faces.png';</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+THREE.ColorManagement.enabled = false;   /* 全程用貼圖原始值，自訂 render target 不做色彩空間轉換 */
+const $ = id => document.getElementById(id);
+
+/* ---------- renderer、場景、鏡頭 ---------- */
+const R = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false });
+R.outputColorSpace = THREE.LinearSRGBColorSpace; R.setPixelRatio(1); R.autoClear = false;
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 30); cam.position.set(0.9, 1.25, 3.6);
+const ctl = new OrbitControls(cam, R.domElement); ctl.target.set(0, 0.95, 0); ctl.enableDamping = true; ctl.update();
+
+/* ---------- 共用 uniforms ---------- */
+const U = {
+  tMap: { value: null }, uL: { value: new THREE.Vector3(0, 1, 0) }, uLC: { value: new THREE.Color(1.0, 0.97, 0.92) },
+  uSky: { value: new THREE.Color(0.62, 0.66, 0.85) }, uGnd: { value: new THREE.Color(0.42, 0.33, 0.36) }, uAmb: { value: 0.22 },
+  uShade: { value: new THREE.Color(0.62, 0.56, 0.78) }, uSkinShade: { value: new THREE.Color(0.93, 0.62, 0.6) }, uSkinRef: { value: new THREE.Color(0.99, 0.79, 0.78) },
+  uMode: { value: 1 }, uFlat: { value: 0 }, uFaceSh: { value: 0.75 }, uShadeAmt: { value: 1 }, uSoleOn: { value: 1 }, uSoleCol: { value: new THREE.Color(0.96, 0.42, 0.1) }, uLeather: { value: 0 }, uLRough: { value: 0.38 }, uLGrain: { value: 0.5 }, uEye0: { value: new THREE.Vector4(0, 0, 0.01, 0) }, uEye1: { value: new THREE.Vector4(0, 0, 0.01, 0) }, uIrisCol: { value: new THREE.Color(0.5, 0.6, 0.3) },
+  tFace: { value: null }, uBlink: { value: 0 }, uEyeOpen: { value: 0 }, uEyeUnlit: { value: 1 }, uEyeIris: { value: 1 }, uEyeHi: { value: 1 }, uEyeThrough: { value: 0.5 }, uPaint: { value: 0 }, uStrokeS: { value: 28 }, uPBR: { value: 0 }, uMetal: { value: 0 }, uWarm: { value: 0 }, uTh: { value: 0.5 }, uSoft: { value: 0.02 }, uThree: { value: 0 }, uProxy: { value: 0.85 }, uSkin: { value: 1 },
+  uShadowOn: { value: 1 }, tShadow: { value: null }, uShadowMat: { value: new THREE.Matrix4() },
+  uHair: { value: 1 }, uSpec: { value: 1 }, uSnap: { value: 0 }, uAff: { value: 0 }, uLow: { value: new THREE.Vector2(320, 240) },
+  uHullW: { value: 1.5 }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 } };
+
+/* 蒙皮：自己算位置、法線、轉寫法線（同一個 skin matrix） */
+const SKIN = `
+  #ifdef USE_SKINNING
+    mat4 sm = skinWeight.x * boneMatX + skinWeight.y * boneMatY + skinWeight.z * boneMatZ + skinWeight.w * boneMatW;
+    sm = bindMatrixInverse * sm * bindMatrix;
+  #else
+    mat4 sm = mat4(1.);
+  #endif`;
+const VHEAD = `#include <common>
+#include <skinning_pars_vertex>
+attribute vec3 pnormal; attribute vec3 snormal;
+uniform float uSnap, uHullW; uniform vec2 uLow, uRes;`;
+
+const toonV = VHEAD + `
+uniform vec3 uL, uLC, uSky, uGnd; uniform float uAmb, uRestK; uniform mat4 uShadowMat;
+varying vec2 vUv; varying vec3 vAff; varying vec3 vN, vPN, vW; varying vec4 vSh; varying vec3 vGou; varying vec3 vRest; varying vec3 vBP, vBN;
+void main(){
+  #include <skinbase_vertex>
+  ${SKIN}
+  vec4 p = sm * vec4(position, 1.); vec4 wp = modelMatrix * p;
+  vN = normalize(mat3(modelMatrix) * (sm * vec4(normal, 0.)).xyz);
+  vPN = normalize(mat3(modelMatrix) * (sm * vec4(pnormal, 0.)).xyz);
+  #ifdef USE_SKINNING
+    vBP = (bindMatrix * vec4(position, 1.)).xyz; vBN = mat3(bindMatrix) * normal;
+  #else
+    vBP = position; vBN = normal;
+  #endif
+  vRest = position * uRestK; vW = wp.xyz; vUv = uv; vSh = uShadowMat * vec4(wp.xyz + vN * 0.012, 1.);   /* 沿法線推一點再查陰影，減少自身條紋 */
+  vGou = uLC * max(dot(vN, uL), 0.) + mix(uGnd, uSky, vN.y * .5 + .5) * 0.55;   /* PS1：每個頂點算一次光，面內線性內插 */
+  vec4 cp = projectionMatrix * viewMatrix * wp;
+  #ifdef EYE_PASS
+    vec4 vp = viewMatrix * wp; float dl = length(vp.xyz); vp.xyz *= max(dl - 0.04, 0.01) / dl;   /* 沿視線往鏡頭拉 4 公分：蓋得過瀏海（1～3 公分），蓋不過後腦 */
+    vec4 cq = projectionMatrix * vp; cp.z = cq.z / cq.w * cp.w;   /* 只換深度，螢幕上的位置完全不動，眼睛才會貼在臉上 */
+  #endif
+  if (uSnap > .5) { vec2 nd = cp.xy / cp.w; nd = floor(nd * uLow * .5 + .5) / (uLow * .5); cp.xy = nd * cp.w; }
+  vAff = vec3(uv * cp.w, cp.w);   /* 仿射貼圖：uv*w 與 w 都做透視內插，相除後等於螢幕線性內插 */
+  gl_Position = cp; }`;
+
+const toonF = `
+uniform sampler2D tMap, tShadow; uniform vec3 uL, uLC, uSky, uGnd, uShade, uSkinShade, uSkinRef, uTint; uniform float uPaint, uStrokeS, uPBR, uMetal, uWarm, uMat; uniform float uLeather, uLRough, uLGrain; uniform sampler2D tFace; uniform float uBlink; uniform vec4 uEye0, uEye1; uniform vec3 uIrisCol; uniform float uEyeOpen, uEyeUnlit, uEyeIris, uEyeHi, uEyeThrough; uniform float uFaceSh, uShadeAmt, uAmb, uMode, uFlat, uTh, uSoft, uThree, uProxy, uSkin, uShadowOn, uHair, uSpec, uAff, uIsHair, uIsHead, uTime;
+varying vec2 vUv; varying vec3 vAff; varying vec3 vN, vPN, vW; varying vec4 vSh; varying vec3 vGou; varying vec3 vRest; varying vec3 vBP, vBN;
+uniform vec2 uBeltY; uniform vec4 uSole; uniform float uSoleH, uIsBoot, uSoleOn; uniform vec3 uSoleCol;
+float h1(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(h1(i), h1(i + vec2(1., 0.)), f.x), mix(h1(i + vec2(0., 1.)), h1(i + vec2(1., 1.)), f.x), f.y); }
+/* 平筆筆觸：座標轉 65° 後沿筆刷方向拉長 5 倍；每一列筆觸起點錯開，兩層大小疊起來 */
+float dab(float row, float x){ float cell = floor(x), fx = fract(x);   /* 一列裡的一筆：整筆同一個值，筆尾漸漸和下一筆疊在一起 */
+  return mix(h1(vec2(cell, row)), h1(vec2(cell + 1., row)), smoothstep(0.72, 1., fx)) - .5; }
+float brush(vec2 p){ p = mat2(0.42, -0.91, 0.91, 0.42) * p; float row = floor(p.y), fy = fract(p.y);
+  float x = p.x * 0.28 + h1(vec2(row, 7.)) * 13.;
+  float v = dab(row, x), vu = dab(row + 1., p.x * 0.28 + h1(vec2(row + 1., 7.)) * 13.);
+  v = mix(v, vu, smoothstep(0.78, 1., fy) * 0.5);   /* 相鄰兩列的筆觸邊緣交疊 */
+  float bristle = h1(vec2(floor(fy * 7.), floor(x) + row * 31.)) - .5;   /* 刷毛：沿筆刷方向的細紋 */
+  return v + bristle * 0.18; }
+/* 三向投影到靜止姿勢的位置上，筆觸大小用公尺計、不受 UV 接縫影響 */
+float strokes(vec3 p, vec3 n){ vec3 w = pow(abs(n), vec3(10.)); w /= dot(w, vec3(1.));   /* 指數拉高：同一處只看一個方向的筆觸，不會被平均掉 */
+  return brush(p.zy) * w.x + brush(p.xz + 3.1) * w.y + brush(p.xy + 7.3) * w.z; }
+/* 眼睛：e＝虹膜圓（中心 uv、半徑 uv）、e.w＝眼皮線（相對虹膜中心，以半徑為單位，往下為正）。p 是以虹膜為單位的座標 */
+float eyeArea(vec2 p, float lid){ return step(abs(p.x), 2.1) * step(lid - 0.5, p.y) * step(p.y, 1.15); }
+float browArea(vec2 p, float lid){ return step(abs(p.x), 2.3) * step(lid - 2.1, p.y) * step(p.y, lid - 0.5); }
+vec3 irisColor(vec2 p, float lid, float de){
+  float gy = clamp((p.y - lid) / (1. - lid), 0., 1.);
+  vec3 ic = uIrisCol * mix(0.42, 1.35, gy);   /* 上暗下亮 */
+  ic += uIrisCol * 0.45 * smoothstep(0.45, 0.85, de) * smoothstep(0.35, 0.95, p.y);   /* 下緣一圈反光 */
+  ic *= 1. - smoothstep(0.78, 1., de) * 0.5;   /* 虹膜外圈較深 */
+  ic = mix(ic, uIrisCol * 0.16, 1. - smoothstep(0.3, 0.36, length(p * vec2(1.25, 0.8))));   /* 瞳孔 */
+  return mix(ic * 0.55, ic, smoothstep(lid, lid + 0.38, p.y)); }   /* 上眼皮投下的影 */
+/* ---------- 仿真皮革用 ---------- */
+vec2 h2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+float cell(vec2 p){ vec2 i = floor(p), f = fract(p); float d = 1.;   /* Voronoi：到最近種子點的距離，做皮革的顆粒 */
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y), o = h2(i + g); d = min(d, length(g + o - f)); } return d; }
+float grain(vec3 p, vec3 n){ vec3 w = pow(abs(n), vec3(4.)); w /= dot(w, vec3(1.));   /* 三向投影到靜止姿勢的位置，顆粒大小固定 */
+  float a = cell(p.zy) * w.x + cell(p.xz + 5.) * w.y + cell(p.xy + 9.) * w.z;
+  return smoothstep(0.05, 0.7, a) + (vn(p.xy * 0.35) - .5) * 0.25; }
+vec3 envLeather(vec3 R, float rough){   /* 簡化的攝影棚環境：上方天光、下方地面、主光方向一條柔光箱；越粗糙越糊 */
+  float e = R.y, w = 0.04 + rough * 0.4;
+  vec3 col = mix(uGnd * 0.55, mix(uSky * 0.85, uSky * 1.2, smoothstep(0., 0.8, e)), smoothstep(-w, w, e));
+  float az = dot(normalize(R.xz + 1e-5), normalize(uL.xz + 1e-5));
+  float box = smoothstep(0.3 - w, 0.3 + w * 0.5, e) * smoothstep(0.65 + w, 0.65 - w * 0.5, e) * smoothstep(0.35 - w, 0.8, az);
+  return col + uLC * box * mix(1.7, 0.45, rough); }
+float ggx(float NdH, float a2){ float d = NdH * NdH * (a2 - 1.) + 1.; return a2 / (3.14159 * d * d); }
+/* 鞋底正面的橘色梯形線（照設計圖）：在鞋尖正面、以鞋底寬與靴高為單位畫一條 /‾‾\ 折線 */
+float segD(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0., 1.)); }
+float soleMark(){ vec2 q = vec2(vBP.x - uSole.x, vBP.y - uSole.y); float hw = uSole.w, H = uSoleH;
+  vec2 p1 = vec2(-0.62 * hw, 0.004 * H), p2 = vec2(-0.36 * hw, 0.028 * H), p3 = vec2(0.36 * hw, 0.028 * H), p4 = vec2(0.62 * hw, 0.004 * H);
+  float d = min(segD(q, p1, p2), min(segD(q, p2, p3), segD(q, p3, p4))), t = 0.0055 * H, aa = fwidth(d);
+  float front = smoothstep(0.35, 0.6, normalize(vBN).z) * step(uSole.z - 0.35 * hw, vBP.z);   /* 只畫在朝前的鞋尖面 */
+  return (1. - smoothstep(t - aa, t + aa, d)) * front; }
+float shadowAt(){ vec3 s = vSh.xyz / vSh.w * .5 + .5; if (s.x < 0. || s.x > 1. || s.y < 0. || s.y > 1.) return 1.;
+  float a = 0.; for (int i = 0; i < 9; i++) { vec2 o = vec2(float(i - (i / 3) * 3) - 1., float(i / 3) - 1.) * 1.25 / 1024.; a += s.z - 0.004 > texture2D(tShadow, s.xy + o).r ? 0. : 1.; }
+  return smoothstep(0.3, 0.7, a / 9.); }   /* 3×3 PCF 再收窄：邊緣仍是一刀，但不再是 shadow map 的階梯 */
+void main(){
+  vec2 uv = uAff > .5 ? vAff.xy / vAff.z : vUv;
+  vec3 base = texture2D(tMap, uv).rgb * uTint;   /* uTint：手的顏色校正到身體膚色（其他零件是 1） */
+  float sole = 0.;
+  if (uIsBoot > .5 && uSoleOn > .5) { float sb = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));
+    base = mix(base, vec3(0.13, 0.12, 0.13), smoothstep(0.12, 0.25, sb));   /* 貼圖上殘缺的橘色鋸齒改成鞋底的深色 */
+    sole = soleMark(); }
+  if (uIsHead > .5 && uBlink > .5 && uv.x < 0.25 && uv.y > 0.75) {   /* 眨眼：臉那一塊（貼圖左下 1/4）改讀表情圖的閉眼格（第 2 格） */
+    vec2 l = vec2(uv.x / 0.25, (uv.y - 0.75) / 0.25); base = texture2D(tFace, vec2((1. + l.x) / 5., l.y)).rgb; }
+  vec3 V = normalize(cameraPosition - vW);
+  vec3 N0 = normalize(vN), NP = normalize(vPN); if (!gl_FrontFacing) { N0 = -N0; NP = -NP; }
+  if (uMode < .5) { gl_FragColor = vec4(uFlat > .5 ? base : base * vGou * 1.1, 1.); return; }
+  vec3 N = normalize(mix(N0, NP, uProxy));
+  /* 皮膚遮罩：從貼圖色相猜（紅 > 綠 > 藍、夠亮、彩度適中） */
+  /* 皮膚遮罩：和臉上量到的膚色比色相（除以亮度後的距離），亮度也要接近（容許畫在貼圖裡的陰影） */
+  float bl = dot(base, vec3(.333)), rl = dot(uSkinRef, vec3(.333));
+  float skin = uSkin * (1. - smoothstep(0.06, 0.12, length(base / max(bl, 1e-3) - uSkinRef / rl))) * smoothstep(0.42, 0.58, bl / rl);
+  float beltM = uMat == 6. ? step(uBeltY.x, vBP.y) * step(vBP.y, uBeltY.y) * (1. - smoothstep(0.1, 0.16, dot(base, vec3(.333)))) * (1. - smoothstep(0.03, 0.25, skin)) : 0.;   /* 身上的皮帶：照皮鞋的皮革算 */
+  float hl = dot(N, uL) * .5 + .5;
+  /* 厚塗的強度依零件：布最強、皮革次之、頭髮很弱、臉與皮膚不加（離頭越近筆觸越少） */
+  float skinS = smoothstep(0.03, 0.25, skin);   /* 嚴格版皮膚遮罩：材質效果只要有一點像皮膚就不加 */
+  float isCloth = (uMat == 1. || uMat == 5.) ? 1. : uMat == 6. ? 1. - skinS : 0.;
+  float isLeather = (uMat == 2.) ? 1. : uMat == 6. ? (1. - skinS) * 0.5 : 0.;
+  float mPaint = isCloth + (uMat == 2. ? 0.7 * (1. - uLeather) : 0.) + (uMat == 3. ? 0.25 : 0.);
+  float pa = uPaint * mPaint * (1. - skinS) * (1. - beltM * uLeather);
+  float bn = pa > 0. ? strokes(vRest * uStrokeS, N0) : 0.;
+  hl += bn * 0.5 * pa;   /* 明暗分界順著筆觸參差 */
+  float sh = uShadowOn > .5 ? mix(1., shadowAt(), uIsHead > .5 ? uFaceSh : 1.) : 1.;
+  float lit = smoothstep(uTh - uSoft, uTh + uSoft, hl) * sh;
+  float deep = uThree > .5 ? smoothstep(uTh - 0.22 - uSoft, uTh - 0.22 + uSoft, hl) : 1.;
+  vec3 tint = mix(vec3(1.), mix(uShade, uSkinShade, skin), uShadeAmt);   /* 陰影深度：貼圖本身已畫了明暗，太深會重複壓暗 */
+  vec3 shadeC = base * tint * mix(tint, vec3(1.), deep);   /* 陰影色＝底色 × 色票（不是單純壓暗）；第三階再乘一次 */
+  vec3 c = mix(shadeC, base * uLC, lit);
+  if (pa > 0.) {   /* 厚塗：亮部再提一層筆觸、每一筆的明度略有起伏 */
+    float l2 = smoothstep(uTh + 0.2 - uSoft, uTh + 0.2 + uSoft, hl + bn * 0.15 * pa) * sh;
+    c = mix(c, c * 1.13 + base * vec3(0.05, 0.04, 0.02), l2 * min(pa, 1.));
+    float g = clamp(dot(N, uL) * .5 + .5 + bn * 0.55 * pa, 0., 1.), gq = floor(g * 4.) / 3.;   /* 筆觸擾動色階：亮暗兩區裡面再分 4 階，階與階的邊界順著筆觸 */
+    c *= mix(vec3(1.), mix(vec3(0.7, 0.75, 0.9), vec3(1.22, 1.15, 1.02), gq), min(pa, 1.));
+    c *= 1. + bn * vec3(0.36, 0.3, 0.26) * pa;
+    float dk = 1. - smoothstep(0.08, 0.3, dot(base, vec3(.333)));   /* 黑色衣物乘法看不出筆觸：改用加的，亮筆刷上一層反光色 */
+    c += max(bn, 0.) * dk * pa * (vec3(0.1, 0.1, 0.13) + uLC * 0.08 * lit);   /* 每一筆明度不同，亮的筆略暖、暗的筆略冷 */
+    c += vec3(-0.012, 0.0, 0.02) * step(bn, -0.15) * pa * (1. - lit); }
+  /* 冷暖：亮面偏暖、暗面偏冷（皮膚減半） */
+  float wk = uWarm * (1. - skin * 0.5); c *= mix(mix(vec3(0.9, 0.95, 1.1), vec3(1.05, 1.0, 0.92), lit), vec3(1.), 1. - wk);
+  c += base * mix(uGnd, uSky, N.y * .5 + .5) * uAmb;   /* 天光／地面反光 */
+  vec3 H = normalize(uL + V);
+  if (uLeather > .5 && (uMat == 2. || beltM > .5)) {   /* 仿真皮革：柔和明暗＋皮紋凹凸＋GGX 高光（底層）＋亮光漆層＋環境反射；扣環另外由金屬處理 */
+    vec3 gp = vRest * 240.; float gr = grain(gp, N0);
+    float px = length(fwidth(gp)), gFade = 1. - smoothstep(0.25, 0.7, px);   /* 一顆皮紋小於約 2 個像素時淡出凹凸，避免閃爍 */
+    vec3 dpx = dFdx(vW), dpy = dFdy(vW); float hx = dFdx(gr), hy = dFdy(gr);   /* 螢幕空間凹凸：皮紋高度的梯度推法線 */
+    vec3 r1 = cross(dpy, N), r2 = cross(N, dpx); float det = dot(dpx, r1);
+    vec3 NB = normalize(abs(det) * N - sign(det) * (hx * r1 + hy * r2) * 0.001 * uLGrain * gFade);
+    float NdL = max(dot(NB, uL), 0.), NdV = max(dot(NB, V), 1e-3), NdH = max(dot(NB, H), 0.), VdH = max(dot(V, H), 0.);
+    float litS = smoothstep(uTh - 0.3, uTh + 0.3, dot(NB, uL) * .5 + .5) * mix(1., sh, 0.85);   /* 皮革用寬的明暗過渡，不切硬邊 */
+    vec3 dif = base * mix(mix(uShade, vec3(1.), 0.35) * 0.45, uLC, litS) + base * mix(uGnd, uSky, NB.y * .5 + .5) * uAmb;
+    float rough = clamp(uLRough + (gr - .5) * 0.12 * gFade + (1. - gFade) * 0.06 * uLGrain, 0.08, 1.), a2 = pow(rough, 4.), k = (rough + 1.) * (rough + 1.) / 8.;
+    float G = NdL / (NdL * (1. - k) + k) * NdV / (NdV * (1. - k) + k), F = 0.04 + 0.96 * pow(1. - VdH, 5.);
+    float spec = ggx(NdH, a2) * G * F / (4. * NdV + 1e-3) * sh;
+    float coat = ggx(NdH, pow(0.14, 4.)) * (0.04 + 0.96 * pow(1. - VdH, 5.)) * NdL * sh * 0.08;   /* 亮光漆：很窄的第二道高光 */
+    vec3 Rf = reflect(-V, NB); float Fe = 0.04 + 0.96 * pow(1. - NdV, 5.);
+    vec3 env = envLeather(Rf, rough) * Fe * mix(1., 0.35, rough) * (0.55 + 0.45 * litS);
+    float satB = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));   /* 只有低彩度（黑、灰）的部分是皮革；鞋底橘條這類色塊維持原本的上色 */
+    c = mix(c, dif + uLC * (spec + coat) + env, 1. - smoothstep(0.12, 0.25, satB)); }
+  if (uPBR > .5 && uIsHair < .5) {   /* 風格化 PBR：GGX 算形狀，再收成色塊；布用寬而淡的絨光，皮革用窄而亮的高光 */
+    float NdL = max(dot(N0, uL), 0.), NdV = max(dot(N0, V), 1e-3), NdH = max(dot(N0, H), 0.);
+    float rough = isLeather > .3 ? 0.34 : 0.8, a2 = pow(rough, 4.);
+    float D = a2 / (3.14159 * pow(NdH * NdH * (a2 - 1.) + 1., 2.)), F = 0.04 + 0.96 * pow(1. - max(dot(V, H), 0.), 5.);
+    float spec = D * F * NdL * sh;
+    c += uLC * (smoothstep(0.32, 0.4, spec) * 0.38 + smoothstep(0.05, 0.3, spec) * 0.08) * isLeather * (1. - skin) * (1. - uLeather);
+    float sheen = pow(1. - NdV, 2.5) * (0.35 + 0.65 * lit);   /* 布料絨光：掠角變亮，不是鏡面 */
+    c += (base * vec3(0.9, 1.0, 1.08) * 0.55 + 0.03) * sheen * isCloth * 0.7; }
+  if (uMetal > .5) {   /* 金屬（扣環）：亮、低彩度的貼圖區；環境反射分三階＋一道硬高光，不做油亮的連續反射 */
+    float lum = dot(base, vec3(.333)), sat = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));
+    float mm = (uMat == 2. || uMat == 6.) ? smoothstep(0.36, 0.5, lum) * (1. - smoothstep(0.06, 0.14, sat)) * (1. - skin) : 0.;
+    if (mm > 0.) { vec3 Rf = reflect(-V, N); float e = Rf.y;
+      float env = mix(0.18, 0.75, smoothstep(-0.05, 0.05, e)) + smoothstep(0.1, 0.14, e) * smoothstep(0.34, 0.3, e) * 0.6;
+      env = floor(env * 3. + .5) / 3.;
+      float hs = smoothstep(0.93, 0.95, max(dot(reflect(-uL, N), V), 0.)) * sh;
+      vec3 mc = base * 0.35 + mix(vec3(0.85, 0.86, 0.95), base * 1.5, 0.3) * env * (0.55 + 0.45 * lit) + uLC * hs * 0.8;
+      c = mix(c, mc, mm); } }
+  if (uSpec > .5 && uIsHair < .5 && uPBR < .5) { float sp = pow(max(dot(N0, H), 0.), 60.); c += step(0.55, sp) * lit * (1. - skin) * 0.22 * (0.4 + dot(base, vec3(.33))); }
+  if (uHair > .5 && uIsHair > .5) {   /* 天使環：切線＝沿頭髮往下（世界 up 投影到表面），兩層不同偏移與銳利度，加髮束雜訊 */
+    vec3 T = normalize(vec3(0., 1., 0.) - NP * NP.y);   /* 天使環用代理法線（頭部的球），不用低模的面法線，才不會一塊一塊跳 */
+    float j = sin(uv.x * 95.) * .3 + sin(uv.x * 241. + 1.7) * .2;   /* 髮束雜訊只沿 UV 的 x（UV 島是頭朝上排的，x 跨過髮束） */
+    vec3 T1 = normalize(T + NP * (0.18 + j * 0.12)), T2 = normalize(T + NP * (-0.12 + j * 0.12));   /* 髮束雜訊沿 UV 的 x 連續變化（UV 島頭朝上排），只輕輕錯開高光 */
+    float s1 = pow(sqrt(max(0., 1. - pow(dot(T1, H), 2.))), 90.), s2 = pow(sqrt(max(0., 1. - pow(dot(T2, H), 2.))), 24.);
+    float ring = smoothstep(0.55, 0.6, s1) * 0.55 + smoothstep(0.7, 0.74, s2) * 0.18;
+    c += (base * 1.4 + vec3(0.18, 0.2, 0.32)) * ring * (0.35 + 0.65 * lit); }
+  /* ---------- 眼睛 ---------- */
+  float eyeA = 0., browA = 0.;
+  if (uIsHead > .5) {
+    for (int k = 0; k < 2; k++) { vec4 e = k == 0 ? uEye0 : uEye1; vec2 p = (uv - e.xy) / e.z; float lid = e.w, de = length(p);
+      float a = eyeArea(p, lid) * (1. - skin); eyeA = max(eyeA, a);
+      browA = max(browA, browArea(p, lid) * (1. - smoothstep(0.2, 0.32, dot(base, vec3(.333)))));
+      if (a > 0.) {
+        if (uEyeUnlit > .5) c = base * (uLC * 0.92 + 0.08);   /* 不吃明暗與投影：眼白維持白 */
+        if (uEyeIris > .5 && uEyeOpen * (1. - uBlink) > .5) { float im = (1. - smoothstep(0.95, 1.0, de)) * smoothstep(lid - 0.02, lid + 0.06, p.y) * smoothstep(0.1, 0.18, dot(base, vec3(.333)));
+          c = mix(c, irisColor(p, lid, de) * (uEyeUnlit > .5 ? 1. : 0.6 + 0.4 * lit), im); }
+        if (uEyeHi > .5 && uEyeOpen * (1. - uBlink) > .5) { float lx = clamp(uL.x, -1., 1.) * 0.18;   /* 高光：大的在左上、小的在右下，跟著光源左右微移 */
+          float h1v = 1. - smoothstep(0.22, 0.27, length((p - vec2(-0.36 + lx, lid + 0.3)) * vec2(1., 1.25)));
+          float h2v = 1. - smoothstep(0.1, 0.13, length(p - vec2(0.38 + lx, 0.62)));
+          c = mix(c, vec3(1., 0.99, 0.97), max(h1v, h2v * 0.9) * step(lid, p.y)); } } } }
+  #ifdef EYE_PASS
+    if (max(eyeA, browA) < .5) discard;
+    gl_FragColor = vec4(c, uEyeThrough); return;
+  #endif
+  if (sole > 0.) c = mix(c, uSoleCol * mix(vec3(0.62, 0.55, 0.7), uLC, lit) + uSoleCol * 0.12, sole);   /* 橘線：toon 明暗，不吃皮革的反光與皮紋 */
+  gl_FragColor = vec4(c, 1.); }`;
+
+const hullV = VHEAD + `
+uniform float uWMul; varying vec2 vUv;
+void main(){
+  #include <skinbase_vertex>
+  ${SKIN}
+  vec4 wp = modelMatrix * (sm * vec4(position, 1.)); vec3 n = normalize(mat3(modelMatrix) * (sm * vec4(snormal, 0.)).xyz);
+  vec4 cp = projectionMatrix * viewMatrix * wp; vec2 nc = (projectionMatrix * viewMatrix * vec4(n, 0.)).xy;
+  float l = length(nc); if (l > 1e-5) cp.xy += nc / l * (uHullW * uWMul * 2. / uRes) * cp.w;   /* 平滑法線往外推固定像素寬 */
+  if (uSnap > .5) { vec2 nd = cp.xy / cp.w; nd = floor(nd * uLow * .5 + .5) / (uLow * .5); cp.xy = nd * cp.w; }
+  vUv = uv; gl_Position = cp; }`;
+const hullF = `uniform sampler2D tMap; uniform float uLineC; varying vec2 vUv;
+void main(){ vec3 b = texture2D(tMap, vUv).rgb; gl_FragColor = vec4(uLineC > .5 ? vec3(0.09, 0.06, 0.11) : b * vec3(0.32, 0.27, 0.38), 1.); }`;
+
+const groundMat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: `uniform mat4 uShadowMat; varying vec4 vSh; varying vec3 vW; void main(){ vec4 wp = modelMatrix * vec4(position, 1.); vW = wp.xyz; vSh = uShadowMat * wp; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+  fragmentShader: `uniform sampler2D tShadow; uniform float uShadowOn, uMode; varying vec4 vSh; varying vec3 vW;
+  void main(){ float r = length(vW.xz); if (r > 1.6) discard; vec3 s = vSh.xyz / vSh.w * .5 + .5; float sh = 1.;
+    if (uShadowOn > .5 && uMode > .5 && s.x > 0. && s.x < 1. && s.y > 0. && s.y < 1.) sh = s.z - 0.004 > texture2D(tShadow, s.xy).r ? 0. : 1.;
+    vec3 c = mix(vec3(0.2, 0.17, 0.26), vec3(0.3, 0.26, 0.36), step(0.5, fract(r * 3.)) * 0.25 + 0.75);
+    c *= mix(0.62, 1., sh); c = mix(c, vec3(0.11, 0.09, 0.14), smoothstep(1.2, 1.6, r)); gl_FragColor = vec4(c, 1.); }` });
+const ground = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48), groundMat); ground.rotation.x = -Math.PI / 2; scene.add(ground);
+
+/* ---------- 陽光 shadow map（自投影用，硬邊） ---------- */
+const SH = 1024, rtS = new THREE.WebGLRenderTarget(SH, SH); rtS.depthTexture = new THREE.DepthTexture(SH, SH); U.tShadow.value = rtS.depthTexture;
+const sunCam = new THREE.OrthographicCamera(-0.95, 0.95, 0.95, -0.95, 0.1, 10);
+const depthMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+
+/* ---------- 每個畫面的低解析 render target ---------- */
+const near = { magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter };
+function makeRT() { const a = new THREE.WebGLRenderTarget(2, 2, near); a.depthTexture = new THREE.DepthTexture(2, 2); const n = new THREE.WebGLRenderTarget(2, 2, near); n.depthTexture = new THREE.DepthTexture(2, 2); return { a, n }; }
+const RTS = [makeRT(), makeRT()];
+const nrmMat = new THREE.MeshNormalMaterial();
+
+/* 後處理：內線、螢幕空間 rim、色散、調色、15 位元抖色、背景 */
+const post = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false,
+  uniforms: { tC: { value: null }, tD: { value: null }, tN: { value: null }, uRes: { value: new THREE.Vector2() }, uNear: { value: 0.05 }, uFar: { value: 30 },
+    uLines: { value: 1 }, uLineC: { value: 0 }, uRim: { value: 1 }, uRimW: { value: 2.5 }, uLV: { value: new THREE.Vector3() }, uCA: { value: 1 }, uPost: { value: 1 }, uD15: { value: 0 }, uPix: { value: 1 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+  fragmentShader: `uniform sampler2D tC, tD, tN; uniform vec2 uRes; uniform float uNear, uFar, uLines, uLineC, uRim, uRimW, uCA, uPost, uD15, uPix; uniform vec3 uLV; varying vec2 vUv;
+  const mat4 DM = mat4(-4., 2., -3., 3., 0., -2., 1., -1., -3., 3., -4., 2., 1., -1., 0., -2.);
+  float lin(vec2 uv){ float z = texture2D(tD, uv).r * 2. - 1.; return 2. * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
+  vec3 bg(vec2 uv){ return mix(vec3(0.09, 0.075, 0.12), vec3(0.24, 0.2, 0.3), uv.y) + vec3(0.05, 0.02, 0.0) * (1. - distance(uv, vec2(.5, .62)) * 1.6); }
+  vec3 S(vec2 uv){ return texture2D(tD, uv).r < 1. ? texture2D(tC, uv).rgb : bg(uv); }
+  vec3 Nv(vec2 uv){ return texture2D(tN, uv).xyz * 2. - 1.; }
+  void main(){ vec2 px = 1. / uRes, uv = vUv; float d0 = texture2D(tD, uv).r; bool obj = d0 < 1.;
+    vec3 c = S(uv);
+    vec2 dc = uv - .5;
+    if (uCA > .5) { float e = 0.;   /* 色散：集中在輪廓附近（深度落差大的地方），以內部像素為單位錯開 */
+      for (int i = 0; i < 4; i++) { vec2 o = vec2(i == 0 ? 2. : i == 1 ? -2. : 0., i == 2 ? 2. : i == 3 ? -2. : 0.) * px; e = max(e, step(0.5, abs(lin(uv + o) - lin(uv)))); }
+      vec2 o = normalize(dc + 1e-5) * px * (1.2 + 2.2 * e) * (0.4 + length(dc) * 1.6); c.r = S(uv + o).r; c.b = S(uv - o).b; }
+    if (obj && uLines > .5) {   /* 內線：法線轉角大或深度斷層（深度差除以本身深度，線寬不隨距離變） */
+      float z0 = lin(uv); vec3 n0 = Nv(uv); float ed = 0.;
+      for (int i = 0; i < 4; i++) { vec2 o = vec2(i == 0 ? 1. : i == 1 ? -1. : 0., i == 2 ? 1. : i == 3 ? -1. : 0.) * px;
+        float zi = lin(uv + o); if (zi - z0 > z0 * 0.035) ed = 1.; if (texture2D(tD, uv + o).r < 1. && dot(n0, Nv(uv + o)) < 0.55) ed = max(ed, 0.7); }
+      c = mix(c, uLineC > .5 ? vec3(0.09, 0.06, 0.11) : c * vec3(0.4, 0.34, 0.48), ed); }
+    if (obj && uRim > .5) {   /* 等寬 rim：沿螢幕法線方向位移固定像素，後面是遠處就算邊緣；只留迎光側 */
+      vec3 n = Nv(uv); vec2 o = normalize(n.xy + 1e-5) * uRimW * px; float dz = lin(uv + o) - lin(uv);
+      float r = step(0.25, dz) * smoothstep(-0.1, 0.35, dot(normalize(n.xy + 1e-5), normalize(uLV.xy + 1e-5)));
+      c += (c * 0.55 + vec3(0.2, 0.18, 0.24)) * r; }
+    if (uPost > .5) { float l = dot(c, vec3(.299, .587, .114));   /* 暗部偏紫藍、亮部偏暖，微加對比，暗角 */
+      c *= mix(vec3(0.9, 0.9, 1.08), vec3(1.06, 1.0, 0.93), smoothstep(0.1, 0.8, l)); c = (c - .5) * 1.06 + .5; c *= 1. - dot(dc, dc) * 0.55; }
+    if (uD15 > .5) { ivec2 p = ivec2(mod(gl_FragCoord.xy / uPix, 4.)); c = clamp(floor((c * 255. + DM[p.x][3 - p.y]) / 8.), 0., 31.) / 31.; }
+    gl_FragColor = vec4(c, 1.); }` });
+const pScene = new THREE.Scene(), fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const blit = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null } }, vertexShader: post.vertexShader, fragmentShader: `uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }` });
+const fsq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post); pScene.add(fsq);
+const rtP = [new THREE.WebGLRenderTarget(2, 2, near), new THREE.WebGLRenderTarget(2, 2, near)];
+
+/* ---------- 設定：每個畫面一份 ---------- */
+const PRE = {
+  paint: { mode: 1, proxy: 0.85, three: 0, skin: 1, shadow: 1, hull: 1, lines: 0, hair: 1, spec: 0, rim: 1, post: 0, ca: 0, pix: 1, snap: 0, aff: 0, d15: 0, amb: 0.3, shade: 0.6, pbr: 1, metal: 1, paint: 1.2, warm: 0.6, leather: 1 },
+  lite: { mode: 1, proxy: 0.85, three: 0, skin: 1, shadow: 1, hull: 1, lines: 0, hair: 1, spec: 0, rim: 1, post: 0, ca: 0, pix: 1, snap: 0, aff: 0, d15: 0, amb: 0.3, shade: 0.55 },
+  ps1: { mode: 0, proxy: 0, three: 0, skin: 0, shadow: 0, hull: 0, lines: 0, hair: 0, spec: 0, rim: 0, post: 0, ca: 0, pix: 3, snap: 1, aff: 1, d15: 1, amb: 0.22 },
+  flat: { mode: 0, flat: 1, proxy: 0, three: 0, skin: 0, shadow: 0, hull: 0, lines: 0, hair: 0, spec: 0, rim: 0, post: 0, ca: 0, pix: 1, snap: 0, aff: 0, d15: 0, amb: 0.22 },
+  toon2: { mode: 1, proxy: 0, three: 0, skin: 0, shadow: 0, hull: 0, lines: 0, hair: 0, spec: 0, rim: 0, post: 0, ca: 0, pix: 1, snap: 0, aff: 0, d15: 0, amb: 0.22 },
+  npr: { mode: 1, proxy: 0.85, three: 0, skin: 1, shadow: 1, hull: 1, lines: 1, hair: 1, spec: 1, rim: 1, post: 1, ca: 1, pix: 1, snap: 0, aff: 0, d15: 0, amb: 0.22 },
+  nprpix: { mode: 1, proxy: 0.85, three: 0, skin: 1, shadow: 1, hull: 1, lines: 1, hair: 1, spec: 1, rim: 1, post: 1, ca: 1, pix: 2.5, snap: 0, aff: 0, d15: 0, amb: 0.22 } };
+const LABEL = { paint: '厚塗材質', lite: '輕量 NPR', ps1: 'PS1 原樣', flat: '只有貼圖', toon2: '基本兩色 toon', npr: '完整 NPR', nprpix: 'NPR＋像素化' };
+const S = { layout: 2, left: 'lite', right: { ...PRE.paint }, rightName: 'paint', az: 35, el: 35, spin: false };
+const UIMAP = { mode: ['s-mode', 'sel'], proxy: ['s-proxy', 'rng'], three: ['k-three', 'chk'], skin: ['k-skin', 'chk'], shadow: ['k-shadow', 'chk'], hull: ['k-hull', 'chk'], lines: ['k-lines', 'chk'], hair: ['k-hair', 'chk'], spec: ['k-spec', 'chk'], rim: ['k-rim', 'chk'], post: ['k-post', 'chk'], ca: ['k-ca', 'chk'], pix: ['s-pix', 'rng'], snap: ['k-snap', 'chk'], aff: ['k-aff', 'chk'], d15: ['k-d15', 'chk'], amb: ['s-amb', 'rng'], shade: ['s-shade', 'rng'], pbr: ['k-pbr', 'chk'], leather: ['k-leather', 'chk'], metal: ['k-metal', 'chk'], paint: ['s-paint', 'rng'], warm: ['s-warm', 'rng'] };
+function syncUI() { for (const [k, [id, t]] of Object.entries(UIMAP)) { const el = $(id), v = S.right[k]; if (t === 'chk') el.checked = !!v; else el.value = v == null ? (k === 'shade' ? 1 : 0) : v; } outs();
+  ['toon2', 'paint', 'lite', 'npr', 'nprpix', 'ps1'].forEach(n => $('pr-' + n).setAttribute('aria-pressed', String(S.rightName === n))); }
+function outs() { $('o-proxy').textContent = (+$('s-proxy').value).toFixed(2); $('o-amb').textContent = (+$('s-amb').value).toFixed(2); $('o-shade').textContent = (+$('s-shade').value).toFixed(2); $('o-paint').textContent = (+$('s-paint').value).toFixed(2); $('o-warm').textContent = (+$('s-warm').value).toFixed(2); const p = +$('s-pix').value; $('o-pix').textContent = p === 1 ? '1（原生）' : p + ' px'; }
+for (const [k, [id, t]] of Object.entries(UIMAP)) $(id).addEventListener(t === 'chk' ? 'change' : 'input', e => { S.right[k] = t === 'chk' ? (e.target.checked ? 1 : 0) : +e.target.value; S.rightName = 'custom'; delete S.right.flat; syncUI(); });
+['toon2', 'paint', 'lite', 'npr', 'nprpix', 'ps1'].forEach(n => $('pr-' + n).addEventListener('click', () => { S.right = { ...PRE[n] }; S.rightName = n; syncUI(); }));
+$('leftPre').addEventListener('change', e => S.left = e.target.value);
+[1, 2].forEach(n => $('lay-' + n).addEventListener('click', () => { S.layout = n; [1, 2].forEach(m => $('lay-' + m).setAttribute('aria-pressed', String(m === n))); resize(); }));
+const live = (id, oid, f, fmt) => { const el = $(id); const g = () => { f(+el.value); $(oid).textContent = fmt(+el.value); }; el.addEventListener('input', g); g(); };
+live('s-stroke', 'o-stroke', v => U.uStrokeS.value = v, v => v + ' 筆／公尺'); [['k-eunlit', 'uEyeUnlit'], ['k-eiris', 'uEyeIris'], ['k-ehi', 'uEyeHi']].forEach(([id, u]) => $(id).addEventListener('change', e => U[u].value = e.target.checked ? 1 : 0));
+$('k-blink').addEventListener('change', e => BL.on = e.target.checked); $('b-blink').addEventListener('click', () => blinkNow());
+$('k-sole').addEventListener('change', e => U.uSoleOn.value = e.target.checked ? 1 : 0); live('s-lrough', 'o-lrough', v => U.uLRough.value = v, v => v.toFixed(2)); live('s-lgrain', 'o-lgrain', v => U.uLGrain.value = v, v => v.toFixed(2));
+live('s-lift', 'o-lift', () => liftChoker(), v => v + ' cm'); live('s-tilt', 'o-tilt', () => liftChoker(), v => v + '°'); live('s-chh', 'o-chh', () => liftChoker(), v => Math.round(v * 100) + '%'); live('s-chr', 'o-chr', () => liftChoker(), v => Math.round(v * 100) + '%'); live('s-ethru', 'o-ethru', v => U.uEyeThrough.value = v, v => v.toFixed(2)); live('s-facesh', 'o-facesh', v => U.uFaceSh.value = v, v => v.toFixed(2)); live('s-th', 'o-th', v => U.uTh.value = v, v => v.toFixed(2)); live('s-soft', 'o-soft', v => U.uSoft.value = v, v => v.toFixed(3));
+live('s-hw', 'o-hw', v => U.uHullW.value = v, v => v + ' px'); live('s-rw', 'o-rw', v => post.uniforms.uRimW.value = v, v => v + ' px');
+live('s-az', 'o-az', v => S.az = v, v => v + '°'); live('s-el', 'o-el', v => S.el = v, v => v + '°');
+$('s-lc').addEventListener('change', e => { post.uniforms.uLineC.value = +e.target.value; hullMats.forEach(m => m.uniforms.uLineC.value = +e.target.value); });
+$('k-spin').addEventListener('change', e => S.spin = e.target.checked);
+const setLight = (az, el) => { $('s-az').value = az; $('s-el').value = el; $('s-az').dispatchEvent(new Event('input')); $('s-el').dispatchEvent(new Event('input')); };
+$('l-front').addEventListener('click', () => setLight(15, 30)); $('l-side').addEventListener('click', () => setLight(90, 20)); $('l-back').addEventListener('click', () => setLight(170, 30));
+const camTo = (pos, tgt) => { cam.position.set(...pos); ctl.target.set(...tgt); ctl.update(); };
+$('cam-full').addEventListener('click', () => camTo([0.9, 1.25, 3.6], [0, 0.85, 0])); const headY = () => { const b = root && root.getObjectByName('Head'); return b ? b.getWorldPosition(new THREE.Vector3()).y : 1.3; };   /* 依頭骨實際高度取景 */
+$('cam-half').addEventListener('click', () => { const y = headY() - 0.2; camTo([0.4, y + 0.1, 1.8], [0, y, 0]); });
+$('cam-face').addEventListener('click', () => { const y = headY() + 0.1; camTo([0.16, y + 0.02, 0.85], [0, y, 0]); });
+syncUI();
+
+/* ---------- 讀模型 ---------- */
+function loadGLB(cb) { const cib = window.createImageBitmap; window.createImageBitmap = undefined;   /* 貼圖改走 <img>，才能畫進 canvas 換表情 */
+  const done = g => { window.createImageBitmap = cib; cb(g); }, fail = e => { window.createImageBitmap = cib; $('load').textContent = '模型載入失敗：' + e; };
+  if (window.__GLB_B64) new GLTFLoader().parse(Uint8Array.from(atob(window.__GLB_B64), c => c.charCodeAt(0)).buffer, '', done, fail);
+  else new GLTFLoader().load(window.__GLB_URL, done, undefined, fail); }
+const toonMats = [], hullMats = [], hulls = [], eyeMeshes = [];
+var chokers;   /* var：面板初始化時模型還沒載入，先是 undefined */
+/* 頸圈：在綁定空間（y 上、z 前）以頸圈中心為準：帶子高度縮放 → 繞左右軸傾斜（前低後高）→ 整體上移，再換回網格空間 */
+function liftChoker() { const cm = +$('s-lift').value, tilt = THREE.MathUtils.degToRad(+$('s-tilt').value), hs = +$('s-chh').value, rs = +$('s-chr').value;
+  (chokers || []).forEach(o => { const P = o.geometry.attributes.position, B = o.bindMatrix, Bi = o.bindMatrix.clone().invert(), k = o.userData.k, v = new THREE.Vector3(), c = new THREE.Vector3(), n = P.count, pts = [];
+    for (let i = 0; i < n; i++) { v.set(o.userData.orig[i * 3], o.userData.orig[i * 3 + 1], o.userData.orig[i * 3 + 2]).applyMatrix4(B); pts.push(v.clone()); c.add(v); } c.divideScalar(n);
+    const cs = Math.cos(tilt), sn = Math.sin(tilt), dM = new THREE.Vector3(0, 1, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(Bi)).normalize().multiplyScalar(cm / 100 / k);   /* 上移量在網格空間加（k＝網格單位換公尺） */
+    pts.forEach((p, i) => { let y = (p.y - c.y) * hs, z = p.z - c.z; const y2 = y * cs - z * sn, z2 = y * sn + z * cs;   /* 前面（z 正）往下 */
+      v.set(c.x + (p.x - c.x) * rs, c.y + y2, c.z + z2 * rs).applyMatrix4(Bi).add(dM); P.setXYZ(i, v.x, v.y, v.z); });
+    P.needsUpdate = true; o.geometry.computeBoundingBox(); }); } let mixer = null, acts = {}, clip = '', atlas = null, atlasImg = null;
+const faceImg = new Image(); faceImg.src = window.__FACES_B64 ? 'data:image/png;base64,' + window.__FACES_B64 : window.__FACES_URL;
+faceImg.onload = () => { const t = new THREE.Texture(faceImg); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; U.tFace.value = t; };
+/* 眨眼：每 2～6 秒閉眼 0.12 秒，15% 機率連眨兩次；目前表情本來就閉眼（眨眼、開心）時不眨 */
+const BL = { next: 2 + Math.random() * 3, until: -1, again: false, on: true };
+function blinkNow() { BL.until = tt + 0.12; BL.again = Math.random() < 0.15; }
+function updateBlink() { const closedFace = ['1', '4'].includes($('face').value);
+  if (BL.on && !closedFace && tt >= BL.next && BL.until < tt) { blinkNow(); BL.next = tt + 2 + Math.random() * 4; }
+  if (BL.again && tt >= BL.until && tt < BL.until + 0.1) { /* 連眨：間隔 0.1 秒再閉一次 */ }
+  else if (BL.again && tt >= BL.until + 0.1) { BL.again = false; BL.until = tt + 0.11; }
+  U.uBlink.value = U.tFace.value && !closedFace && tt < BL.until ? 1 : 0; }
+
+/* 平滑法線：同一個位置的頂點法線平均（給 hull 用，硬邊才不會斷線） */
+function smoothNormals(g) { const P = g.attributes.position, N = g.attributes.normal, map = new Map(), out = new Float32Array(P.count * 3);
+  const key = i => `${P.getX(i).toFixed(4)},${P.getY(i).toFixed(4)},${P.getZ(i).toFixed(4)}`;
+  for (let i = 0; i < P.count; i++) { const k = key(i); const a = map.get(k) || [0, 0, 0]; a[0] += N.getX(i); a[1] += N.getY(i); a[2] += N.getZ(i); map.set(k, a); }
+  for (let i = 0; i < P.count; i++) { const a = map.get(key(i)), l = Math.hypot(...a) || 1; out.set([a[0] / l, a[1] / l, a[2] / l], i * 3); }
+  return out; }
+/* 法線轉寫：依每個頂點權重最大的骨頭，頭＝以頭部中心為球心；其他＝骨頭到子骨頭的膠囊；末端骨＝球 */
+function proxyNormals(mesh, sn, headC) { const g = mesh.geometry, P = g.attributes.position, J = g.attributes.skinIndex, Wt = g.attributes.skinWeight, sk = mesh.skeleton;
+  const bindPos = sk.boneInverses.map(m => new THREE.Vector3().setFromMatrixPosition(m.clone().invert()));
+  const child = sk.bones.map(b => { const c = b.children.find(x => x.isBone); return c ? sk.bones.indexOf(c) : -1; });
+  const toMesh = new THREE.Matrix3().setFromMatrix4(mesh.bindMatrixInverse), out = new Float32Array(P.count * 3), p = new THREE.Vector3(), n = new THREE.Vector3(), a = new THREE.Vector3(), ab = new THREE.Vector3(), s = new THREE.Vector3();
+  const nm = mesh.name.toLowerCase(), isHead = /head|hair|choker/.test(nm);
+  for (let i = 0; i < P.count; i++) { p.fromBufferAttribute(P, i).applyMatrix4(mesh.bindMatrix);
+    let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = Wt.getComponent(i, k); if (w > bw) { bw = w; bi = J.getComponent(i, k); } }
+    const name = sk.bones[bi].name; let amt = 0.75;
+    if (isHead || /Head|Neck|Braid/.test(name)) { n.subVectors(p, headC); amt = /hair/.test(nm) ? 0.55 : /choker/.test(nm) ? 0.5 : 0.95; }
+    else { const c = child[bi]; a.copy(bindPos[bi]);
+      if (/Spine|Hips/.test(name)) { ab.set(0, 1, 0); }   /* 軀幹：垂直膠囊 */
+      else if (c >= 0) ab.subVectors(bindPos[c], a); else ab.set(0, 0, 0);
+      const L2 = ab.lengthSq(); if (L2 > 1e-8) { const t = THREE.MathUtils.clamp(s.subVectors(p, a).dot(ab) / L2, -0.5, 1.5); s.copy(a).addScaledVector(ab, t); n.subVectors(p, s); } else n.subVectors(p, a);
+      if (/Spine|Hips/.test(name)) amt = 0.6; }
+    n.applyMatrix3(toMesh).normalize(); const sx = sn[i * 3], sy = sn[i * 3 + 1], sz = sn[i * 3 + 2];
+    n.set(sx + (n.x - sx) * amt, sy + (n.y - sy) * amt, sz + (n.z - sz) * amt).normalize(); out.set([n.x, n.y, n.z], i * 3); }
+  return out; }
+
+/* 皮帶高度：身體貼圖上像扣環的像素（亮、低彩度）對到模型上的高度，取中位數附近那一群，上下各加 5 公分 */
+function beltRange(o, cv) { const W = cv.width, H = cv.height, d = cv.getContext('2d').getImageData(0, 0, W, H).data, g = o.geometry, P = g.attributes.position, UV = g.attributes.uv, idx = g.index ? g.index.array : null;
+  const ys = [], v = new THREE.Vector3(), q = new THREE.Vector3(), n = idx ? idx.length : P.count;
+  for (let t = 0; t < n; t += 3) { const ids = [0, 1, 2].map(j => idx ? idx[t + j] : t + j);
+    for (const w of [[1 / 3, 1 / 3, 1 / 3], [.6, .2, .2], [.2, .6, .2], [.2, .2, .6]]) { let u = 0, vv = 0; v.set(0, 0, 0);
+      ids.forEach((i, j) => { u += UV.getX(i) * w[j]; vv += UV.getY(i) * w[j]; v.addScaledVector(q.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix), w[j]); });
+      const x = Math.min(W - 1, Math.floor(u * W)), y = Math.min(H - 1, Math.floor(vv * H)), k = (y * W + x) * 4, r = d[k] / 255, gg = d[k + 1] / 255, b = d[k + 2] / 255, l = (r + gg + b) / 3, sat = Math.max(r, gg, b) - Math.min(r, gg, b);
+      if (l > 0.4 && l < 0.85 && sat < 0.08) ys.push(v.y); } }
+  if (!ys.length) return new THREE.Vector2(1e9, -1e9); ys.sort((a, b) => a - b); const m = ys[ys.length >> 1], near = ys.filter(y => Math.abs(y - m) < 0.12);
+  const r = new THREE.Vector2(Math.min(...near) - 0.05, Math.max(...near) + 0.05); window.__belt = { buckles: ys.length, range: r.toArray().map(x => +x.toFixed(3)) }; return r; }
+/* 鞋底：在綁定空間找最低的那一層頂點（靴高 6% 內），鞋尖＝最前面的 z，中心 x＝鞋尖附近頂點的平均，半寬＝鞋底寬的一半 */
+function bootPts(o) { const P = o.geometry.attributes.position, v = new THREE.Vector3(), a = []; for (let i = 0; i < P.count; i++) a.push(v.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix).clone()); return a; }
+function soleH(o) { if (!/^boot/i.test(o.name)) return 1; const a = bootPts(o), ys = a.map(p => p.y); return Math.max(...ys) - Math.min(...ys); }
+function soleOf(o) { if (!/^boot/i.test(o.name)) return new THREE.Vector4(); const a = bootPts(o), ys = a.map(p => p.y), y0 = Math.min(...ys), H = Math.max(...ys) - y0;
+  const low = a.filter(p => p.y < y0 + H * 0.06), z1 = Math.max(...low.map(p => p.z)), x0 = Math.min(...low.map(p => p.x)), x1 = Math.max(...low.map(p => p.x)), zs = low.map(p => p.z), dz = z1 - Math.min(...zs);
+  const toe = low.filter(p => p.z > z1 - dz * 0.3), cx = toe.reduce((s, p) => s + p.x, 0) / toe.length;
+  const r = new THREE.Vector4(cx, y0, z1, (x1 - x0) / 2); (window.__sole = window.__sole || []).push({ name: o.name, sole: r.toArray().map(v => +v.toFixed(4)), H: +H.toFixed(4) }); return r; }
+
+/* 原始頂點座標換成公尺的比例：套骨架後的世界尺寸 ÷ 原始網格尺寸（蒙皮網格的原始單位不一定是公尺） */
+function restK(o) { const g = o.geometry; g.computeBoundingBox(); const raw = g.boundingBox.getSize(new THREE.Vector3()).length();
+  o.computeBoundingBox(); const sk = o.boundingBox.clone().applyMatrix4(o.matrixWorld).getSize(new THREE.Vector3()).length(); return raw > 1e-6 ? sk / raw : 1; }
+let root = null, triCount = 0;
+loadGLB(gltf => {
+  root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
+  let tex = null; root.traverse(o => { if (o.isMesh && !tex) tex = o.material.map || o.material.emissiveMap; });
+  atlasImg = tex.image; const cv = document.createElement('canvas'); cv.width = atlasImg.width; cv.height = atlasImg.height; cv.getContext('2d').drawImage(atlasImg, 0, 0);
+  atlas = new THREE.CanvasTexture(cv); atlas.flipY = tex.flipY; atlas.colorSpace = THREE.NoColorSpace; atlas.userData.cv = cv; setNearest(true); U.tMap.value = atlas;
+  /* 縮成 1.6 m、腳踩地（用套上骨架後的外框） */
+  const box = new THREE.Box3(), b = new THREE.Box3(); root.traverse(o => { if (o.isSkinnedMesh) { o.computeBoundingBox(); b.copy(o.boundingBox).applyMatrix4(o.matrixWorld); box.union(b); } });
+  const k = 1.6 / (box.max.y - box.min.y); root.scale.multiplyScalar(k); root.position.set(-(box.min.x + box.max.x) / 2 * k, -box.min.y * k, -(box.min.z + box.max.z) / 2 * k); root.updateMatrixWorld(true);
+  /* 頭部中心（綁定空間）：頭部網格頂點平均 */
+  let headC = new THREE.Vector3(), hn = 0; root.traverse(o => { if (o.isSkinnedMesh && /head/i.test(o.name)) { const P = o.geometry.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < P.count; i++) { headC.add(v.fromBufferAttribute(P, i).applyMatrix4(o.bindMatrix)); hn++; } } });
+  headC.divideScalar(Math.max(hn, 1));
+  const meshes = []; root.traverse(o => { if (o.isSkinnedMesh) meshes.push(o); });
+  /* 量膚色：在貼圖上取每個頂點與每個三角形中心的顏色。基準＝臉部亮處的中位數；手的校正比例＝身體膚色 ÷ 手的平均色 */
+  const px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+  const sampleMesh = name => { const m = meshes.find(o => o.name === name); if (!m) return []; const g = m.geometry, uv = g.attributes.uv, out = [], idx = g.index ? g.index.array : null;
+    const at = (u, v) => { const x = Math.min(cv.width - 1, Math.max(0, Math.floor(u * cv.width))), y = Math.min(cv.height - 1, Math.max(0, Math.floor((atlas.flipY ? 1 - v : v) * cv.height))), k = (y * cv.width + x) * 4; out.push([px[k] / 255, px[k + 1] / 255, px[k + 2] / 255]); };
+    for (let i = 0; i < uv.count; i++) at(uv.getX(i), uv.getY(i));
+    const n = idx ? idx.length : uv.count; for (let t = 0; t < n; t += 3) { const a = idx ? idx[t] : t, b = idx ? idx[t + 1] : t + 1, c = idx ? idx[t + 2] : t + 2; at((uv.getX(a) + uv.getX(b) + uv.getX(c)) / 3, (uv.getY(a) + uv.getY(b) + uv.getY(c)) / 3); }
+    return out; };
+  const lumOf = c => (c[0] + c[1] + c[2]) / 3, med = a => { const k = i => a.map(c => c[i]).sort((x, y) => x - y)[a.length >> 1]; return a.length ? [k(0), k(1), k(2)] : null; };
+  const faceS = sampleMesh('head_meshy_v2').filter(c => lumOf(c) > 0.62 && c[0] > c[2]), ref = med(faceS) || [0.99, 0.79, 0.78];
+  U.uSkinRef.value.setRGB(...ref);
+  const isSkinPx = c => { const l = lumOf(c), r = lumOf(ref); return Math.hypot(c[0] / l - ref[0] / r, c[1] / l - ref[1] / r, c[2] / l - ref[2] / r) < 0.15 && l > r * 0.75; };
+  const bodyS = med(sampleMesh('body').filter(isSkinPx)) || ref, handS = med(sampleMesh(meshes.find(o => /mitten/i.test(o.name)) ? meshes.find(o => /mitten/i.test(o.name)).name : '')) || bodyS;
+  const handTint = new THREE.Color(bodyS[0] / handS[0], bodyS[1] / handS[1], bodyS[2] / handS[2]);
+  window.__skin = { ref, body: bodyS, hand: handS, tint: handTint.toArray() };
+  meshes.forEach(o => { const g = o.geometry; const sn = smoothNormals(g); g.setAttribute('snormal', new THREE.BufferAttribute(sn, 3)); g.setAttribute('pnormal', new THREE.BufferAttribute(proxyNormals(o, sn, headC), 3));
+    triCount += (g.index ? g.index.count : g.attributes.position.count) / 3;
+    const nm = o.name.toLowerCase(), isHair = /hair/.test(nm) ? 1 : 0;
+    const m = new THREE.ShaderMaterial({ uniforms: { ...U, uIsHair: { value: isHair }, uIsHead: { value: /head/.test(nm) ? 1 : 0 }, uRestK: { value: restK(o) }, uTint: { value: /mitten/.test(nm) ? handTint.clone() : new THREE.Color(1, 1, 1) }, uIsBoot: { value: /^boot/.test(nm) ? 1 : 0 }, uBeltY: { value: /^body/.test(nm) ? beltRange(o, cv) : new THREE.Vector2(1e9, -1e9) }, uSole: { value: soleOf(o) }, uSoleH: { value: soleH(o) }, uMat: { value: /coat/.test(nm) ? 1 : /mitten/.test(nm) ? 7 : /boot|strap|choker/.test(nm) ? 2 : /hair/.test(nm) ? 3 : /head/.test(nm) ? 4 : /body/.test(nm) ? 6 : 0 } }, vertexShader: toonV, fragmentShader: toonF, side: THREE.DoubleSide });
+    for (const key of Object.keys(U)) m.uniforms[key] = U[key]; o.material = m; toonMats.push(m); o.frustumCulled = false;
+    const hm = new THREE.ShaderMaterial({ uniforms: { tMap: U.tMap, uHullW: U.uHullW, uRes: U.uRes, uSnap: U.uSnap, uLow: U.uLow, uWMul: { value: /head/.test(nm) ? 0.7 : /strap|choker/.test(nm) ? 0.5 : 1 }, uLineC: { value: 0 } }, vertexShader: hullV, fragmentShader: hullF, side: THREE.BackSide });
+    const h = new THREE.SkinnedMesh(g, hm); h.bind(o.skeleton, o.bindMatrix); h.frustumCulled = false; o.parent.add(h); h.position.copy(o.position); h.quaternion.copy(o.quaternion); h.scale.copy(o.scale); hullMats.push(hm); hulls.push(h); });
+  detectEyes(cv);
+  /* 頸圈往上移：沿綁定空間的上方（換回網格空間），單位公尺；保留原始座標方便重算 */
+  meshes.filter(o => /choker/i.test(o.name)).forEach(o => { const P = o.geometry.attributes.position; o.userData.orig = Float32Array.from({ length: P.count * 3 }, (_, j) => [P.getX(j / 3 | 0), P.getY(j / 3 | 0), P.getZ(j / 3 | 0)][j % 3]);   /* 頂點資料可能是交錯排列，逐點讀 */ o.userData.k = restK(o); (chokers = chokers || []).push(o); });
+  liftChoker();
+  /* 眼睛透過瀏海：頭部再畫一次，只留眼睛與眉毛，半透明、往鏡頭拉 4 公分 */
+  meshes.filter(o => /head/i.test(o.name)).forEach(o => { const em = new THREE.ShaderMaterial({ uniforms: { ...U, uIsHair: { value: 0 }, uIsHead: { value: 1 }, uRestK: { value: 1 }, uTint: { value: new THREE.Color(1, 1, 1) }, uMat: { value: 4 } }, vertexShader: toonV, fragmentShader: toonF, defines: { EYE_PASS: '' }, transparent: true, depthWrite: false, side: THREE.FrontSide });
+    for (const key of Object.keys(U)) em.uniforms[key] = U[key];
+    const e = new THREE.SkinnedMesh(o.geometry, em); e.bind(o.skeleton, o.bindMatrix); e.frustumCulled = false; e.renderOrder = 10; o.parent.add(e); e.position.copy(o.position); e.quaternion.copy(o.quaternion); e.scale.copy(o.scale); eyeMeshes.push(e); });
+  mixer = new THREE.AnimationMixer(root); gltf.animations.forEach(c => acts[c.name] = mixer.clipAction(c));
+  const sel = $('anim'); gltf.animations.forEach(c => { const op = document.createElement('option'); op.value = op.textContent = c.name; sel.appendChild(op); });
+  sel.addEventListener('change', e => play(e.target.value)); const first = acts.Idle ? 'Idle' : gltf.animations[0] && gltf.animations[0].name; if (first) { sel.value = first; play(first); }
+  window.__npr.root = root; $('load').remove();
+});
+function play(n) { const nx = acts[n]; if (!nx || clip === n) return; nx.reset().fadeIn(0.3).play(); if (acts[clip]) acts[clip].fadeOut(0.3); clip = n; }
+function setNearest(on) { if (!atlas) return; atlas.magFilter = on ? THREE.NearestFilter : THREE.LinearFilter; atlas.minFilter = on ? THREE.NearestFilter : THREE.LinearMipmapLinearFilter; atlas.generateMipmaps = !on; atlas.needsUpdate = true; }
+$('k-nearest').addEventListener('change', e => setNearest(e.target.checked));
+/* 從臉部貼圖（左下 1/4）找綠色虹膜，分左右兩群：虹膜半徑＝寬的一半，圓心在可見下緣往上一個半徑，眼皮線＝可見上緣 */
+function detectEyes(cv) { const W = cv.width, H = cv.height, s = W / 4, d = cv.getContext('2d').getImageData(0, H - s, s, s).data, L = [], R = [], cols = [];
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) { const k = (y * s + x) * 4, r = d[k] / 255, g = d[k + 1] / 255, b = d[k + 2] / 255, l = (r + g + b) / 3;
+    if (g > r + 0.03 && g > b + 0.08 && l > 0.15 && l < 0.85) { (x < s / 2 ? L : R).push([x, y]); cols.push([r, g, b]); } }
+  const fit = a => { if (a.length < 40) return null; let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1; a.forEach(([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+    const r = (x1 - x0 + 1) / 2, cx = (x0 + x1 + 1) / 2, cy = y1 + 1 - r; return new THREE.Vector4(cx / W, (H - s + cy) / H, r / W, (y0 - cy) / r); };
+  const e0 = fit(L), e1 = fit(R); U.uEyeOpen.value = e0 && e1 ? 1 : 0;   /* 閉眼表情找不到虹膜：關掉虹膜與高光，眼睛範圍沿用上一次 */
+  if (e0 && e1) { U.uEye0.value.copy(e0); U.uEye1.value.copy(e1); const m = i => cols.map(c => c[i]).sort((a, b) => a - b)[cols.length >> 1]; U.uIrisCol.value.setRGB(m(0), m(1), m(2)); }
+  window.__eyes = { open: U.uEyeOpen.value, e0: e0 && e0.toArray().map(v => +v.toFixed(4)), e1: e1 && e1.toArray().map(v => +v.toFixed(4)), iris: U.uIrisCol.value.toArray().map(v => +v.toFixed(3)) }; }
+/* 表情：5 格 512²，畫進貼圖左下角那塊臉（佔貼圖 1/4 邊長） */
+$('face').addEventListener('change', e => { if (!atlas) return; const cv = atlas.userData.cv, x = cv.getContext('2d'), i = +e.target.value, s = cv.width / 4;
+  x.drawImage(atlasImg, 0, 0); if (i >= 0 && faceImg.naturalWidth) { x.imageSmoothingQuality = 'high'; x.drawImage(faceImg, i * 512, 0, 512, 512, 0, cv.height - s, s, s); } atlas.needsUpdate = true; detectEyes(cv); });
+
+/* ---------- 版面 ---------- */
+let W = 2, H = 2; const views = [];
+function resize() { const dpr = Math.min(devicePixelRatio || 1, 2); W = Math.round(innerWidth * dpr); H = Math.round(innerHeight * dpr); R.setSize(W, H, false);
+  const x0 = innerWidth > 700 ? Math.round(($('panel').getBoundingClientRect().right + 12) * dpr) : 0, h0 = innerWidth > 700 ? H : Math.round(H * 0.54), y0 = H - h0;   /* 畫面放在面板右邊（窄螢幕放上半部） */
+  views.length = 0; const aw = W - x0; if (S.layout === 1) views.push({ x: x0, y: y0, w: aw, h: h0 }); else { const hw = Math.floor(aw / 2); views.push({ x: x0, y: y0, w: hw, h: h0 }, { x: x0 + hw, y: y0, w: aw - hw, h: h0 }); }
+  $('tagL').hidden = S.layout === 1; const cx = v => (v.x + v.w / 2) / dpr + 'px'; $('tagL').style.left = cx(views[0]); $('tagR').style.left = cx(views[views.length - 1]); }
+addEventListener('resize', resize); resize();
+
+/* ---------- 一個畫面：場景 → 法線 → 後處理（低解析）→ 最近點放大 ---------- */
+const lightV = new THREE.Vector3();
+function applyCfg(c) { eyeMeshes.forEach(e => e.visible = c.mode === 1 && U.uEyeThrough.value > 0.01); U.uMode.value = c.mode; U.uProxy.value = c.proxy; U.uThree.value = c.three; U.uSkin.value = c.skin; U.uShadowOn.value = c.shadow; U.uHair.value = c.hair; U.uSpec.value = c.spec;
+  U.uFlat.value = c.flat ? 1 : 0; U.uSnap.value = c.snap; U.uAff.value = c.aff; U.uAmb.value = c.amb; U.uShadeAmt.value = c.shade == null ? 1 : c.shade; U.uPBR.value = c.pbr || 0; U.uLeather.value = c.leather || 0; U.uMetal.value = c.metal || 0; U.uPaint.value = c.paint || 0; U.uWarm.value = c.warm || 0; hulls.forEach(h => h.visible = !!c.hull);
+  const pu = post.uniforms; pu.uLines.value = c.lines; pu.uRim.value = c.rim; pu.uPost.value = c.post; pu.uCA.value = c.ca; pu.uD15.value = c.d15; }
+function renderView(v, c, rt, rp) {
+  const dpr = Math.min(devicePixelRatio || 1, 2), pix = c.pix <= 1 ? 1 : c.pix * dpr;   /* 像素化 1＝原生解析度；>1 時一格＝幾個 CSS 像素 */
+  const lw = Math.max(2, Math.round(v.w / pix)), lh = Math.max(2, Math.round(v.h / pix));
+  if (rt.a.width !== lw || rt.a.height !== lh) { rt.a.setSize(lw, lh); rt.n.setSize(lw, lh); rp.setSize(lw, lh); }
+  cam.aspect = v.w / v.h; cam.updateProjectionMatrix(); applyCfg(c); U.uRes.value.set(lw, lh); U.uLow.value.set(lw / 2, lh / 2);
+  R.setRenderTarget(rt.a); R.setClearColor(0x000000, 0); R.clear(); R.render(scene, cam);
+  /* 法線 buffer（內線與 rim 用）：藏掉 hull 與地面 */
+  const hv = hulls.map(h => h.visible), ev = eyeMeshes.map(e => e.visible); hulls.forEach(h => h.visible = false); eyeMeshes.forEach(e => e.visible = false); ground.visible = false; scene.overrideMaterial = nrmMat;
+  R.setRenderTarget(rt.n); R.setClearColor(0x808080, 1); R.clear(); R.render(scene, cam); scene.overrideMaterial = null; ground.visible = true; hulls.forEach((h, i) => h.visible = hv[i]); eyeMeshes.forEach((e, i) => e.visible = ev[i]);
+  lightV.copy(U.uL.value).transformDirection(cam.matrixWorldInverse);
+  const pu = post.uniforms; pu.tC.value = rt.a.texture; pu.tD.value = rt.a.depthTexture; pu.tN.value = rt.n.texture; pu.uRes.value.set(lw, lh); pu.uLV.value.copy(lightV); pu.uPix.value = 1;
+  fsq.material = post; R.setRenderTarget(rp); R.render(pScene, fsCam);
+  R.setRenderTarget(null); R.setViewport(v.x, v.y, v.w, v.h); R.setScissor(v.x, v.y, v.w, v.h); R.setScissorTest(true); blit.uniforms.t.value = rp.texture; fsq.material = blit; R.render(pScene, fsCam); R.setScissorTest(false); fsq.material = post;
+  return `${lw}×${lh}`; }
+
+/* ---------- 每一幀 ---------- */
+let last = performance.now(), tt = 0, fps = 0, fn = 0, ft = 0;
+function frame(now) { const dt = Math.min((now - last) / 1000, 0.1); last = now; tt += dt; fn++; ft += dt; if (ft > 0.5) { fps = fn / ft; fn = 0; ft = 0; }
+  if (S.spin) { S.az = ((S.az + dt * 40 + 180) % 360) - 180; $('s-az').value = S.az; $('o-az').textContent = Math.round(S.az) + '°'; }
+  const az = THREE.MathUtils.degToRad(S.az), el = THREE.MathUtils.degToRad(S.el); U.uL.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
+  ctl.update(); if (mixer) mixer.update(dt); U.uTime.value = tt; updateBlink();
+  if (root) { /* 陽光 shadow map：跟著角色腰部 */
+    const hip = new THREE.Vector3(0, 0.9, 0); sunCam.position.copy(hip).addScaledVector(U.uL.value, 4); sunCam.lookAt(hip); sunCam.updateMatrixWorld();
+    ground.visible = false; hulls.forEach(h => h.visible = false); eyeMeshes.forEach(e => e.visible = false); scene.overrideMaterial = depthMat; R.setRenderTarget(rtS); R.setClearColor(0xffffff, 1); R.clear(); R.render(scene, sunCam); scene.overrideMaterial = null; ground.visible = true;
+    U.uShadowMat.value.multiplyMatrices(sunCam.projectionMatrix, sunCam.matrixWorldInverse); }
+  R.setRenderTarget(null); R.setViewport(0, 0, W, H); R.setClearColor(0x141118, 1); R.clear();
+  const cfgs = S.layout === 1 ? [S.right] : [PRE[S.left], S.right]; let info = [];
+  views.forEach((v, i) => info.push(renderView(v, cfgs[i], RTS[i], rtP[i])));
+  $('tagL').textContent = LABEL[S.left]; $('tagR').textContent = S.rightName === 'custom' ? '自訂' : LABEL[S.rightName];
+  $('stat').textContent = `內部解析度 ${info.join(' ｜ ')}\n${Math.round(triCount)} 三角形 · ${fps.toFixed(0)} fps`;
+  requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+window.__npr = { S, U, PRE, post, cam, ctl, BL };
+</script>
+</body>
+</html>
